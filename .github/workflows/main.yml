@@ -1,0 +1,37 @@
+name: Build Riva Debian Rootfs
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build-rootfs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU for ARM64
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Build Debian ARM64 rootfs
+        run: |
+          set -e
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y debootstrap qemu-user-binfmt binfmt-support gzip tar
+          if [ -f build.sh ]; then
+            chmod +x build.sh
+            ./build.sh
+          fi
+          ls -lh out/ || true
+
+      - name: Upload rootfs artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: riva-debian-rootfs
+          path: out/riva-debian-rootfs.tar.gz
