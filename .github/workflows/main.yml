@@ -1,37 +1,26 @@
-name: Build Riva Debian Rootfs
-
-on:
-  workflow_dispatch:
-  push:
-    branches:
-      - main
-
-jobs:
-  build-rootfs:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up QEMU for ARM64
-        uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
-
       - name: Build Debian ARM64 rootfs
         run: |
           set -e
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y debootstrap qemu-user-binfmt binfmt-support gzip tar
-          if [ -f build.sh ]; then
-            chmod +x build.sh
-            ./build.sh
-          fi
-          ls -lh out/ || true
 
-      - name: Upload rootfs artifact
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: riva-debian-rootfs
-          path: out/riva-debian-rootfs.tar.gz
+          sudo mkdir -p /tmp/debian_work out
+          sudo debootstrap --arch=arm64 --variant=minbase --include=systemd,systemd-sysv,bash,sudo,procps bookworm /tmp/debian_work http://deb.debian.org/debian
+
+          sudo mkdir -p /tmp/debian_work/sbin /tmp/debian_work/etc/systemd/system/getty@tty1.service.d /tmp/debian_work/usr/local/bin
+          if [ -e /tmp/debian_work/lib/systemd/systemd ] && [ ! -e /tmp/debian_work/sbin/init ]; then
+            sudo ln -sf /lib/systemd/systemd /tmp/debian_work/sbin/init
+          fi
+          cat <<'EOF' | sudo tee /tmp/debian_work/etc/systemd/system/getty@tty1.service.d/autologin.conf >/dev/null
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty --autologin user --noclear %I $TERM
+EOF
+          cat <<'EOF' | sudo tee /tmp/debian_work/usr/local/bin/riva-auto.sh >/dev/null
+#!/bin/sh
+echo "riva-auto started at $(date)" >> /var/log/riva-auto.log
+EOF
+          sudo chmod +x /tmp/debian_work/usr/local/bin/riva-auto.sh
+
+          sudo tar -czcpf out/riva-debian-rootfs.tar.gz -C /tmp/debian_work .
+          ls -lh out/riva-debian-rootfs.tar.gz
